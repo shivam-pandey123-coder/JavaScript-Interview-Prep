@@ -1,55 +1,122 @@
 
-type TPromiseReject<T> = (value : T) => void
-type TPromiseResolve<T> = (reason : T) => void
-type TPromiseExecutor<T , K> = (resolve : TPromiseResolve<T>, reject : TPromiseReject<K>)=> void
-type TPromiseThenCallback<T> = (value : T) => void
+type TPromiseReject<K> = (reason: K) => void;
+type TPromiseResolve<T> = (value: T) => void;
 
+type TPromiseExecutor<T, K> = (
+  resolve: TPromiseResolve<T>,
+  reject: TPromiseReject<K>
+) => void;
 
+type TPromiseThenCallback<T> = (value: T) => void;
+type TPromiseCatchCallback<K> = (reason: K) => void;
+type TPromiseFinallyCallback = () => void;
 
-enum PromiseState{
-    PENDING = 'pending',
-    FULFILLED = 'fulfiled',
-    REJECTED = 'rejected'
+enum PromiseState {
+  PENDING = "pending",
+  FULFILLED = "fulfilled",
+  REJECTED = "rejected"
 }
 
+class MyPromise<T, K> {
+  private _state: PromiseState = PromiseState.PENDING;
 
-class MyPromise<T,K> {
-    private  _state: PromiseState = PromiseState.PENDING
-    private _successCallbacksHandler : TPromiseThenCallback<T>[] = []
+  private _value?: T;
+  private _reason?: K;
 
-    constructor(executor : TPromiseExecutor<T,K>){
+  private _successCallbacksHandler: TPromiseThenCallback<T>[] = [];
+  private _failureCallbacksHandler: TPromiseCatchCallback<K>[] = [];
+  private _finallyCallbacksHandler: TPromiseFinallyCallback[] = [];
 
-        executor(
-            this.promiseResolver
-        )
+  constructor(executor: TPromiseExecutor<T, K>) {
+    try {
+      executor(
+        this.promiseResolver.bind(this),
+        this.promiseRejecter.bind(this)
+      );
+    } catch (error) {
+      this.promiseRejecter(error as K);
+    }
+  }
+
+  public then(handlerFn: TPromiseThenCallback<T>): this {
+    if (this._state === PromiseState.FULFILLED) {
+      handlerFn(this._value as T);
+    } else if (this._state === PromiseState.PENDING) {
+      this._successCallbacksHandler.push(handlerFn);
     }
 
-    public then(handlerFn : TPromiseThenCallback<T>){
-        this._successCallbacksHandler.push(handlerFn)
+    return this;
+  }
+
+  public catch(handlerFn: TPromiseCatchCallback<K>): this {
+    if (this._state === PromiseState.REJECTED) {
+      handlerFn(this._reason as K);
+    } else if (this._state === PromiseState.PENDING) {
+      this._failureCallbacksHandler.push(handlerFn);
     }
-    private promiseResolver(value : T){
-        if( this._state === PromiseState.FULFILLED) return ;
-        this._state = PromiseState.FULFILLED
-        this._successCallbacksHandler.forEach((Cb)=>{
-            Cb(value)
-        }
+
+    return this;
+  }
+
+  public finally(handlerFn: TPromiseFinallyCallback): this {
+    if (this._state !== PromiseState.PENDING) {
+      handlerFn();
+    } else {
+      this._finallyCallbacksHandler.push(handlerFn);
     }
-    private promiseRejecter(reason: k){
-        if( this._state === PromiseState.REJECTED) return ;
-        this._state = PromiseState.REJECTED
-        this._successCallbacksHandler.forEach((Cb)=>{
-            Cb(reason)
-        }
-    }
+
+    return this;
+  }
+
+  private promiseResolver(value: T): void {
+    if (this._state !== PromiseState.PENDING) return;
+
+    this._state = PromiseState.FULFILLED;
+    this._value = value;
+
+    this._successCallbacksHandler.forEach((callback) => {
+      callback(value);
+    });
+
+    this.runFinallyCallbacks();
+  }
+
+  private promiseRejecter(reason: K): void {
+    if (this._state !== PromiseState.PENDING) return;
+
+    this._state = PromiseState.REJECTED;
+    this._reason = reason;
+
+    this._failureCallbacksHandler.forEach((callback) => {
+      callback(reason);
+    });
+
+    this.runFinallyCallbacks();
+  }
+
+  private runFinallyCallbacks(): void {
+    this._finallyCallbacksHandler.forEach((callback) => {
+      callback();
+    });
+
+    this._finallyCallbacksHandler = [];
+  }
 }
 
-function customPromise(){
-    return new MyPromise((resolve , reject)=>{
-        resolve(1);
-    })
+function customPromise(): MyPromise<number, number> {
+  return new MyPromise<number, number>((resolve, reject) => {
+    resolve(1);
+    reject(2);
+  });
 }
 
-customPromise()
-.then(()=>{})
-.catch(()=>{})
-.finally(()=>{})
+const p1 = customPromise()
+  .then((value) => {
+    console.log("Our promise is resolved with value:", value);
+  })
+  .catch((reason) => {
+    console.log("Our promise is rejected with reason:", reason);
+  })
+  .finally(() => {
+    console.log("Promise execution completed");
+  });
